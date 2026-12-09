@@ -1,236 +1,443 @@
+"""Pricing & econometrics engine for the Adidas US sales analysis.
+
+Everything here is pure pandas / NumPy (no Streamlit, no plotting) so it can be
+unit-tested offline and reused by the dashboard, the report script and notebooks.
+
+Conventions
+-----------
+* Margins and price changes are **fractions** (0.295 == 29.5 %, -0.10 == a 10 % cut).
+* Elasticity estimates are **associational**: prices in this data were not set
+  experimentally, so a log-log slope describes how units co-vary with price
+  inside a segment, not what would happen if the price were changed.
+"""
 from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterable
 
 import numpy as np
 import pandas as pd
 
-US_STATE_ABBREV: dict[str, str] = {
-    "Alabama": "AL", "Alaska": "AK", "Arizona": "AZ", "Arkansas": "AR", "California": "CA",
-    "Colorado": "CO", "Connecticut": "CT", "Delaware": "DE", "Florida": "FL", "Georgia": "GA",
-    "Hawaii": "HI", "Idaho": "ID", "Illinois": "IL", "Indiana": "IN", "Iowa": "IA",
-    "Kansas": "KS", "Kentucky": "KY", "Louisiana": "LA", "Maine": "ME", "Maryland": "MD",
-    "Massachusetts": "MA", "Michigan": "MI", "Minnesota": "MN", "Mississippi": "MS", "Missouri": "MO",
-    "Montana": "MT", "Nebraska": "NE", "Nevada": "NV", "New Hampshire": "NH", "New Jersey": "NJ",
-    "New Mexico": "NM", "New York": "NY", "North Carolina": "NC", "North Dakota": "ND", "Ohio": "OH",
-    "Oklahoma": "OK", "Oregon": "OR", "Pennsylvania": "PA", "Rhode Island": "RI", "South Carolina": "SC",
-    "South Dakota": "SD", "Tennessee": "TN", "Texas": "TX", "Utah": "UT", "Vermont": "VT",
-    "Virginia": "VA", "Washington": "WA", "West Virginia": "WV", "Wisconsin": "WI", "Wyoming": "WY",
+# --------------------------------------------------------------------------- #
+# Schema
+# --------------------------------------------------------------------------- #
+PRICE = "Price per Unit"
+UNITS = "Units Sold"
+PROFIT = "Operating Profit"
+PRODUCT = "Product"
+METHOD = "Sales Method"
+DATE = "Invoice Date"
+
+CHANNEL = "Sales Channel"
+CATEGORY = "Product Category"
+REVENUE = "Revenue"
+TIER = "Price Tier"
+YEAR = "Year"
+
+REQUIRED_COLUMNS = (PRICE, UNITS, PROFIT)
+
+SNAKE_TO_TITLE_COLUMNS = {
+    "price_per_unit": PRICE,
+    "units_sold": UNITS,
+    "operating_profit": PROFIT,
+    "product": PRODUCT,
+    "sales_method": METHOD,
+    "invoice_date": DATE,
 }
 
-PRICE_TIER_BINS: list[float] = [0.0, 35.0, 50.0, 70.0, float("inf")]
-PRICE_TIER_LABELS: list[str] = [
-    "Budget (<$35)",
-    "Core ($35-$50)",
-    "Premium ($50-$70)",
-    "High-End ($70+)",
-]
+PRICE_TIER_BINS = [0.0, 35.0, 50.0, 70.0, np.inf]
+PRICE_TIER_LABELS = ["Budget", "Core", "Premium", "High-End"]
+
+Z_95 = 1.96  # normal approximation; fine for the sample sizes used here
+MIN_OBS = 30  # below this a segment is reported as "Insufficient data"
+
+POOLED_LABEL = "All (pooled, mix-biased)"
 
 
-def classify_category(product_name: str) -> str:
-    """Map product line names into standardized commercial categories."""
-    if "Footwear" in product_name:
-        return "Footwear"
-    if "Apparel" in product_name:
-        return "Apparel"
-    return "Accessories"
+# --------------------------------------------------------------------------- #
+# Loading & cleaning
+# --------------------------------------------------------------------------- #
+@dataclass
+class CleaningReport:
+    """What the cleaning step removed, and why."""
+
+    rows_raw: int
+    rows_clean: int
+    dropped: dict[str, int] = field(default_factory=dict)
+
+    @property
+    def rows_dropped(self) -> int:
+        return self.rows_raw - self.rows_clean
+
+    def to_markdown(self) -> str:
+        lines = [
+            "| Step | Rows removed |",
+            "| --- | ---: |",
+            *(f"| {name.replace('_', ' ')} | {n:,} |" for name, n in self.dropped.items()),
+            f"| **Raw rows** | {self.rows_raw:,} |",
+            f"| **Clean rows** | {self.rows_clean:,} |",
+        ]
+        return "\n".join(lines)
 
 
-def prepare_sales_dataframe(df: pd.DataFrame) -> pd.DataFrame:
-    """Clean and enrich raw retail transactions, filtering zero-value rows for log-domain safety."""
-    cleaned = df.copy()
-    cleaned = cleaned[
-        (cleaned["price_per_unit"] > 0)
-        & (cleaned["units_sold"] > 0)
-        & (cleaned["total_sales"] > 0)
-    ].copy()
+def _to_number(series: pd.Series) -> pd.Series:
+    """Parse numbers that may arrive as strings like '$1,200' or ' 45 '."""
+    if pd.api.types.is_numeric_dtype(series):
+        return series.astype(float)
+    cleaned = series.astype(str).str.replace(r"[$,%\s]", "", regex=True)
+    return pd.to_numeric(cleaned, errors="coerce")
 
-    cleaned["invoice_date"] = pd.to_datetime(cleaned["invoice_date"])
-    cleaned["year"] = cleaned["invoice_date"].dt.year
-    cleaned["month_num"] = cleaned["invoice_date"].dt.month
-    cleaned["month_name"] = cleaned["invoice_date"].dt.strftime("%b")
-    cleaned["category"] = cleaned["product"].astype(str).apply(classify_category)
-    cleaned["state_code"] = cleaned["state"].map(US_STATE_ABBREV)
-    cleaned["price_tier"] = pd.cut(
-        cleaned["price_per_unit"],
+
+def assign_price_tier(price: pd.Series) -> pd.Series:
+    """Budget < 35 <= Core < 50 <= Premium < 70 <= High-End."""
+    return pd.cut(
+        price,
         bins=PRICE_TIER_BINS,
         labels=PRICE_TIER_LABELS,
-        right=True,
+        right=False,
     )
-    return cleaned
 
 
-def compute_weighted_margin(df: pd.DataFrame) -> float:
-    """Compute revenue-weighted operating margin (%) = SUM(operating_profit) / SUM(total_sales) * 100."""
-    total_rev = float(df["total_sales"].sum())
-    if total_rev <= 0:
-        return 0.0
-    total_prof = float(df["operating_profit"].sum())
-    return (total_prof / total_rev) * 100.0
+def _derive_segments(df: pd.DataFrame) -> pd.DataFrame:
+    if CHANNEL not in df.columns:
+        if METHOD not in df.columns:
+            raise KeyError(f"Need '{CHANNEL}' or '{METHOD}' to build channel segments.")
+        df[CHANNEL] = df[METHOD].astype(str).str.strip()
+    if CATEGORY not in df.columns:
+        if PRODUCT not in df.columns:
+            raise KeyError(f"Need '{CATEGORY}' or '{PRODUCT}' to build category segments.")
+        is_footwear = df[PRODUCT].astype(str).str.contains("footwear", case=False)
+        df[CATEGORY] = np.where(is_footwear, "Footwear", "Apparel")
+    return df
 
 
-def compute_kpis(
-    df_current: pd.DataFrame, df_prior: pd.DataFrame | None = None
-) -> dict[str, float]:
-    """Compute top-line KPIs and YoY deltas."""
-    curr_rev = float(df_current["total_sales"].sum())
-    curr_prof = float(df_current["operating_profit"].sum())
-    curr_units = float(df_current["units_sold"].sum())
-    curr_margin = compute_weighted_margin(df_current)
+def clean_transactions(raw: pd.DataFrame) -> tuple[pd.DataFrame, CleaningReport]:
+    """Validate, filter and enrich raw transactions.
 
-    if df_prior is not None and not df_prior.empty:
-        prior_rev = float(df_prior["total_sales"].sum())
-        prior_prof = float(df_prior["operating_profit"].sum())
-        prior_units = float(df_prior["units_sold"].sum())
-        prior_margin = compute_weighted_margin(df_prior)
+    Rows are dropped sequentially (each row is counted under the first rule it
+    breaks) so the report adds up exactly to ``rows_raw - rows_clean``.
+    """
+    df = raw.copy()
+    df.columns = [str(c).strip() for c in df.columns]
+    df = df.rename(
+        columns={
+            k: v
+            for k, v in SNAKE_TO_TITLE_COLUMNS.items()
+            if k in df.columns and v not in df.columns
+        }
+    )
 
-        rev_yoy = ((curr_rev - prior_rev) / prior_rev * 100.0) if prior_rev > 0 else 0.0
-        prof_yoy = ((curr_prof - prior_prof) / prior_prof * 100.0) if prior_prof > 0 else 0.0
-        units_yoy = ((curr_units - prior_units) / prior_units * 100.0) if prior_units > 0 else 0.0
-        margin_diff = curr_margin - prior_margin
+    missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
+    if missing:
+        raise KeyError(f"Missing required column(s): {missing}")
+
+    for col in REQUIRED_COLUMNS:
+        df[col] = _to_number(df[col])
+
+    rows_raw = len(df)
+    dropped: dict[str, int] = {}
+    rules = (
+        ("missing_or_non_numeric", lambda d: d[list(REQUIRED_COLUMNS)].isna().any(axis=1)),
+        ("non_positive_price", lambda d: d[PRICE] <= 0),
+        ("non_positive_units", lambda d: d[UNITS] <= 0),
+    )
+    for name, rule in rules:
+        bad = rule(df)
+        dropped[name] = int(bad.sum())
+        df = df.loc[~bad]
+
+    df = _derive_segments(df.reset_index(drop=True))
+    df[REVENUE] = df[PRICE] * df[UNITS]
+    df[TIER] = assign_price_tier(df[PRICE])
+
+    if DATE in df.columns:
+        df[DATE] = pd.to_datetime(df[DATE], errors="coerce")
+        df[YEAR] = df[DATE].dt.year
     else:
-        rev_yoy = prof_yoy = units_yoy = margin_diff = 0.0
+        df[YEAR] = np.nan
 
+    return df, CleaningReport(rows_raw=rows_raw, rows_clean=len(df), dropped=dropped)
+
+
+def load_transactions(path: str | Path) -> tuple[pd.DataFrame, CleaningReport]:
+    """Read the CSV (UTF-8, falling back to latin-1) and clean it."""
+    try:
+        raw = pd.read_csv(path)
+    except UnicodeDecodeError:
+        raw = pd.read_csv(path, encoding="latin-1")
+    return clean_transactions(raw)
+
+
+# --------------------------------------------------------------------------- #
+# Financial metrics
+# --------------------------------------------------------------------------- #
+def operating_margin(df: pd.DataFrame) -> float:
+    """Revenue-weighted operating margin: sum(profit) / sum(price * units)."""
+    revenue = df[REVENUE].sum()
+    return float(df[PROFIT].sum() / revenue) if revenue > 0 else float("nan")
+
+
+def headline_metrics(df: pd.DataFrame) -> dict[str, float]:
     return {
-        "revenue": curr_rev,
-        "profit": curr_prof,
-        "units": curr_units,
-        "margin_pct": curr_margin,
-        "rev_yoy": rev_yoy,
-        "prof_yoy": prof_yoy,
-        "units_yoy": units_yoy,
-        "margin_diff": margin_diff,
+        "transactions": int(len(df)),
+        "revenue": float(df[REVENUE].sum()),
+        "operating_profit": float(df[PROFIT].sum()),
+        "units": float(df[UNITS].sum()),
+        "operating_margin": operating_margin(df),
     }
 
 
-def summarize_price_tiers(df: pd.DataFrame) -> pd.DataFrame:
-    """Aggregate revenue, profit, units, and weighted margin across commercial price tiers."""
-    working = df.copy()
-    if "price_tier" not in working.columns:
-        working["price_tier"] = pd.cut(
-            working["price_per_unit"],
-            bins=PRICE_TIER_BINS,
-            labels=PRICE_TIER_LABELS,
-            right=True,
-        )
-
-    summary = (
-        working.groupby("price_tier", observed=False)
-        .agg(
-            Total_Revenue=("total_sales", "sum"),
-            Total_Profit=("operating_profit", "sum"),
-            Units_Sold=("units_sold", "sum"),
-            Avg_Price=("price_per_unit", "mean"),
-        )
-        .reset_index()
-        .rename(columns={"price_tier": "tier"})
+def yearly_summary(df: pd.DataFrame) -> pd.DataFrame:
+    """Revenue, profit, units and margin by year, with YoY change columns."""
+    d = df.dropna(subset=[YEAR])
+    if d.empty:
+        return pd.DataFrame()
+    out = (
+        d.groupby(d[YEAR].astype(int))
+        .agg(revenue=(REVENUE, "sum"), operating_profit=(PROFIT, "sum"), units=(UNITS, "sum"))
+        .sort_index()
     )
-    summary["Margin_%"] = np.where(
-        summary["Total_Revenue"] > 0,
-        (summary["Total_Profit"] / summary["Total_Revenue"]) * 100.0,
-        0.0,
-    ).round(1)
-    summary["Revenue_$M"] = (summary["Total_Revenue"] / 1e6).round(2)
-    summary["Avg_Price_$"] = summary["Avg_Price"].round(2)
-    return summary
+    out["operating_margin"] = out["operating_profit"] / out["revenue"]
+    out["revenue_yoy_pct"] = out["revenue"].pct_change() * 100
+    out["profit_yoy_pct"] = out["operating_profit"].pct_change() * 100
+    out["units_yoy_pct"] = out["units"].pct_change() * 100
+    out["margin_yoy_pts"] = out["operating_margin"].diff() * 100
+    out.index.name = "year"
+    return out
 
 
-def estimate_log_log_elasticity(df: pd.DataFrame) -> dict[str, float]:
+def tier_summary(df: pd.DataFrame) -> pd.DataFrame:
+    """Per-price-tier performance, including the context needed to read it.
+
+    ``units`` alone is misleading across tiers (tiers hold different numbers of
+    transactions and products), so transactions, units per transaction and
+    distinct products are reported alongside.
     """
-    Estimate point Price Elasticity of Demand (beta) via OLS on log-transformed demand:
-        ln(Q_i) = alpha + beta * ln(P_i) + eps_i
-    """
-    valid = df[(df["price_per_unit"] > 0) & (df["units_sold"] > 0)]
-    n = len(valid)
-    if n < 3:
-        return {"ped": 0.0, "abs_ped": 0.0, "r_squared": 0.0, "n": float(n)}
-
-    log_p = np.log(valid["price_per_unit"].to_numpy(dtype=float))
-    log_q = np.log(valid["units_sold"].to_numpy(dtype=float))
-
-    p_var = float(np.var(log_p))
-    if p_var <= 1e-12:
-        return {"ped": 0.0, "abs_ped": 0.0, "r_squared": 0.0, "n": float(n)}
-
-    slope, intercept = np.polyfit(log_p, log_q, 1)
-    y_pred = intercept + slope * log_p
-    ss_res = float(np.sum((log_q - y_pred) ** 2))
-    ss_tot = float(np.sum((log_q - np.mean(log_q)) ** 2))
-    r_squared = 1.0 - (ss_res / ss_tot) if ss_tot > 0 else 0.0
-
-    return {
-        "ped": float(slope),
-        "abs_ped": float(abs(slope)),
-        "r_squared": float(r_squared),
-        "n": float(n),
+    agg = {
+        "transactions": (PRICE, "size"),
+        "units": (UNITS, "sum"),
+        "revenue": (REVENUE, "sum"),
+        "operating_profit": (PROFIT, "sum"),
     }
+    if PRODUCT in df.columns:
+        agg["products"] = (PRODUCT, "nunique")
+    out = df.groupby(TIER, observed=True).agg(**agg)
+    out["units_per_transaction"] = out["units"] / out["transactions"]
+    out["revenue_share"] = out["revenue"] / out["revenue"].sum()
+    out["operating_margin"] = out["operating_profit"] / out["revenue"]
+    return out.reindex([t for t in PRICE_TIER_LABELS if t in out.index])
 
 
-def compute_segment_elasticities(
-    df: pd.DataFrame, group_cols: list[str] | None = None
+# --------------------------------------------------------------------------- #
+# Elasticity (log-log OLS, heteroskedasticity-robust)
+# --------------------------------------------------------------------------- #
+@dataclass(frozen=True)
+class ElasticityFit:
+    n: int
+    elasticity: float
+    se: float
+    ci_low: float
+    ci_high: float
+    r2: float
+    verdict: str
+
+
+def classify_elasticity(elasticity: float, ci_low: float, ci_high: float) -> str:
+    """Label a slope using its confidence interval, not its point estimate.
+
+    * Elastic        - the whole CI sits below -1.
+    * Confounded     - a positive slope: not a demand curve (mix / quality effects).
+    * Inelastic      - the whole CI sits above -1 (and the slope is not positive).
+    * Inconclusive   - the CI straddles -1.
+    """
+    if ci_high < -1.0:
+        return "Elastic"
+    if elasticity > 0:
+        return "Confounded (positive slope)"
+    if ci_low > -1.0:
+        return "Inelastic"
+    return "Inconclusive"
+
+
+def _empty_fit(n: int, verdict: str) -> ElasticityFit:
+    nan = float("nan")
+    return ElasticityFit(n=n, elasticity=nan, se=nan, ci_low=nan, ci_high=nan, r2=nan, verdict=verdict)
+
+
+def fit_log_log(
+    price: Iterable[float],
+    units: Iterable[float],
+    min_obs: int = MIN_OBS,
+    z: float = Z_95,
+) -> ElasticityFit:
+    """OLS of ln(units) on ln(price) with HC1 robust standard errors.
+
+    Returns the slope (the price elasticity of demand), its robust standard
+    error, a normal-approximation confidence interval, R-squared and a verdict.
+    """
+    p = np.asarray(list(price), dtype=float)
+    q = np.asarray(list(units), dtype=float)
+    ok = np.isfinite(p) & np.isfinite(q) & (p > 0) & (q > 0)
+    x, y = np.log(p[ok]), np.log(q[ok])
+    n = int(x.size)
+
+    if n < min_obs:
+        return _empty_fit(n, "Insufficient data")
+    if np.ptp(x) == 0:
+        return _empty_fit(n, "No price variation")
+
+    X = np.column_stack([np.ones(n), x])
+    try:
+        bread = np.linalg.inv(X.T @ X)
+    except np.linalg.LinAlgError:
+        return _empty_fit(n, "No price variation")
+
+    beta = bread @ (X.T @ y)
+    resid = y - X @ beta
+    meat = (X * (resid**2)[:, None]).T @ X
+    cov = (n / (n - 2)) * bread @ meat @ bread  # HC1
+    se = float(np.sqrt(cov[1, 1]))
+
+    sst = float(((y - y.mean()) ** 2).sum())
+    r2 = 1.0 - float((resid**2).sum()) / sst if sst > 0 else float("nan")
+
+    elasticity = float(beta[1])
+    lo, hi = elasticity - z * se, elasticity + z * se
+    return ElasticityFit(
+        n=n,
+        elasticity=elasticity,
+        se=se,
+        ci_low=lo,
+        ci_high=hi,
+        r2=r2,
+        verdict=classify_elasticity(elasticity, lo, hi),
+    )
+
+
+def elasticity_by_segment(
+    df: pd.DataFrame,
+    min_obs: int = MIN_OBS,
+    include_pooled: bool = True,
 ) -> pd.DataFrame:
-    """Estimate within-segment PED to eliminate cross-product/channel composition bias."""
-    if group_cols is None:
-        group_cols = ["sales_method", "category"]
+    """Elasticity within Sales Channel x Product Category.
 
-    rows: list[dict[str, object]] = []
-    for keys, group in df.groupby(group_cols, observed=True):
-        if not isinstance(keys, tuple):
-            keys = (keys,)
-        stats = estimate_log_log_elasticity(group)
-        row: dict[str, object] = dict(zip(group_cols, keys))
-        row["Transactions"] = int(stats["n"])
-        row["Avg_Price_$"] = round(float(group["price_per_unit"].mean()), 2)
-        row["Weighted_Margin_%"] = round(compute_weighted_margin(group), 1)
-        row["PED_Beta"] = round(stats["ped"], 3)
-        row["Abs_PED"] = round(stats["abs_ped"], 3)
-        row["Regime"] = (
-            "Elastic (|PED| > 1)" if stats["abs_ped"] > 1.0 else "Inelastic (|PED| <= 1)"
+    The pooled row is included on purpose: comparing it with the within-segment
+    rows shows how much a naive regression is driven by product/channel mix.
+    """
+    rows = []
+    for (channel, category), g in df.groupby([CHANNEL, CATEGORY]):
+        fit = fit_log_log(g[PRICE], g[UNITS], min_obs=min_obs)
+        rows.append({CHANNEL: channel, CATEGORY: category, "operating_margin": operating_margin(g), **fit.__dict__})
+    if include_pooled:
+        fit = fit_log_log(df[PRICE], df[UNITS], min_obs=min_obs)
+        rows.append({CHANNEL: "All", CATEGORY: POOLED_LABEL, "operating_margin": operating_margin(df), **fit.__dict__})
+    return pd.DataFrame(rows)
+
+
+# --------------------------------------------------------------------------- #
+# Promotion break-even
+# --------------------------------------------------------------------------- #
+def break_even_lift(delta_price: float, margin: float) -> float:
+    """Unit-volume change needed to keep profit unchanged after a price change.
+
+    Derivation (unit cost c = p(1 - m) is held constant):
+        profit per unit after the change = p(m + dP)
+        (m + dP)(1 + dQ) = m   =>   dQ = -dP / (m + dP)
+
+    ``margin`` should be the *contribution* margin (price minus variable cost,
+    as a share of price). Operating margin also absorbs fixed costs, so using it
+    overstates the lift a discount must deliver - treat that as conservative.
+
+    Returns ``inf`` when the cut wipes out the unit margin (no volume lift can
+    compensate).
+    """
+    if not 0 < margin <= 1:
+        raise ValueError("margin must be in (0, 1].")
+    if delta_price <= -1:
+        raise ValueError("delta_price must be greater than -1.")
+    denominator = margin + delta_price
+    if denominator <= 0:
+        return float("inf")
+    return float(-delta_price / denominator)
+
+
+def break_even_table(margin: float, discounts: Iterable[float] = (0.05, 0.10, 0.15, 0.20, 0.30)) -> pd.DataFrame:
+    rows = [{"discount": d, "required_volume_lift": break_even_lift(-d, margin)} for d in discounts]
+    return pd.DataFrame(rows)
+
+
+@dataclass(frozen=True)
+class DiscountVerdict:
+    required_lift: float
+    expected_lift: float
+    expected_lift_low: float
+    expected_lift_high: float
+    verdict: str
+
+
+def discount_verdict(
+    elasticity: float,
+    ci_low: float,
+    ci_high: float,
+    delta_price: float,
+    margin: float,
+) -> DiscountVerdict:
+    """Compare the volume lift a discount needs with the lift the data suggests.
+
+    Expected lift uses a constant-elasticity curve, Q1/Q0 = (1 + dP)^elasticity,
+    evaluated at the point estimate and at both ends of the confidence interval.
+    The verdict is only decisive when the *whole* interval agrees.
+    """
+    if delta_price >= 0:
+        raise ValueError("discount_verdict is for discounts: delta_price must be negative.")
+    required = break_even_lift(delta_price, margin)
+
+    if not np.isfinite(elasticity):
+        nan = float("nan")
+        return DiscountVerdict(required, nan, nan, nan, "Insufficient data")
+
+    def lift(b: float) -> float:
+        return float((1.0 + delta_price) ** b - 1.0)
+
+    expected, low, high = lift(elasticity), lift(ci_high), lift(ci_low)  # smaller |beta| -> smaller lift
+
+    if not np.isfinite(required):
+        verdict = "Unprofitable (discount exceeds unit margin)"
+    elif low >= required:
+        verdict = "Profitable"
+    elif high < required:
+        verdict = "Unprofitable"
+    else:
+        verdict = "Inconclusive"
+    return DiscountVerdict(required, expected, low, high, verdict)
+
+
+def discount_table(
+    segments: pd.DataFrame,
+    delta_price: float = -0.10,
+    fixed_cost_share: float = 0.0,
+) -> pd.DataFrame:
+    """Apply :func:`discount_verdict` to every row of :func:`elasticity_by_segment`.
+
+    ``fixed_cost_share`` converts operating margin to a contribution-margin proxy
+    (``margin + fixed_cost_share``). The default of 0 uses operating margin, which
+    is conservative; raise it to run a sensitivity check.
+    """
+    rows = []
+    for _, r in segments.iterrows():
+        margin = min(max(r["operating_margin"] + fixed_cost_share, 1e-6), 1.0)
+        v = discount_verdict(r["elasticity"], r["ci_low"], r["ci_high"], delta_price, margin)
+        rows.append(
+            {
+                CHANNEL: r[CHANNEL],
+                CATEGORY: r[CATEGORY],
+                "margin_used": margin,
+                "required_lift": v.required_lift,
+                "expected_lift": v.expected_lift,
+                "expected_lift_low": v.expected_lift_low,
+                "expected_lift_high": v.expected_lift_high,
+                "verdict": v.verdict,
+            }
         )
-        rows.append(row)
-
-    return pd.DataFrame(rows).sort_values(by="Abs_PED", ascending=False).reset_index(drop=True)
-
-
-def simulate_discount_impact(
-    baseline_revenue: float,
-    baseline_margin_pct: float,
-    price_change_pct: float,
-    ped_beta: float,
-) -> dict[str, float | bool]:
-    """
-    Evaluate profit impact and break-even volume threshold for a proposed price change.
-    - price_change_pct: e.g., -10.0 for a 10% price cut
-    - ped_beta: signed elasticity (typically negative, e.g., -1.25)
-    """
-    dp = price_change_pct / 100.0
-    margin = baseline_margin_pct / 100.0
-    baseline_profit = baseline_revenue * margin
-
-    # Break-even condition: dQ_be = -dP / (margin + dP)
-    denom = margin + dp
-    if denom <= 0:
-        breakeven_lift_pct = float("inf")
-    elif dp >= 0:
-        # For price increases, max tolerable volume drop before profit shrinks
-        breakeven_lift_pct = (-dp / denom) * 100.0
-    else:
-        breakeven_lift_pct = (-dp / denom) * 100.0
-
-    # Log-linear exact demand response: Q_new / Q_0 = (1 + dP)^beta
-    if 1.0 + dp > 0:
-        expected_lift_pct = (((1.0 + dp) ** ped_beta) - 1.0) * 100.0
-    else:
-        expected_lift_pct = 0.0
-
-    new_revenue = baseline_revenue * (1.0 + dp) * (1.0 + expected_lift_pct / 100.0)
-    # Unit cost assumed constant: new_margin_rate = (P*(1+dP) - C) / (P*(1+dP)) = (margin + dP) / (1 + dP)
-    new_margin_rate = (margin + dp) / (1.0 + dp) if (1.0 + dp) > 0 else 0.0
-    projected_profit = new_revenue * new_margin_rate
-    profit_delta = projected_profit - baseline_profit
-
-    return {
-        "breakeven_volume_lift_pct": round(breakeven_lift_pct, 1),
-        "expected_volume_lift_pct": round(expected_lift_pct, 1),
-        "projected_profit": round(projected_profit, 2),
-        "profit_delta": round(profit_delta, 2),
-        "is_accretive": bool(profit_delta > 0),
-    }
+    return pd.DataFrame(rows)

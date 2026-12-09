@@ -1,158 +1,246 @@
-# Adidas Executive Commercial Intelligence & Pricing Elasticity Dashboard
+# Adidas Pricing Elasticity & Promotion Break-Even Analysis
 
-An executive-level commercial analytics platform built with Python, Streamlit, and Plotly to analyze **$120.0M in revenue**, **$33.2M in operating profit**, and **2.48M units sold** across **9,637 multi-channel retail transactions**. Designed with a custom Obsidian Dark design system, the application delivers actionable business intelligence across two core views—**Executive Overview** and **Pricing Elasticity & Products**—backed by a decoupled pricing engine (`src/pricing_engine.py`), an interactive **Promotional Discount Break-Even Simulator**, offline `pytest` verification, and a containerized Docker runtime.
+A Python and Streamlit analytics app that answers one commercial question: **when does a price promotion pay for itself?** It analyzes **\$120.0M in revenue**, **\$33.2M in operating profit** and **2.48M units** across **9,637 retail transactions (2020–2021)**, and combines three things:
 
-🔗 **Live Interactive Simulator & Tier Explorer:** [https://ashutoshtembhekar.github.io/adidas-sales-pricing-analytics/](https://ashutoshtembhekar.github.io/adidas-sales-pricing-analytics/)
+1. a **break-even calculator** that shows how much extra volume a discount must generate to keep profit unchanged,
+2. **price-elasticity estimates by segment**, reported with 95% confidence intervals instead of bare point estimates, and
+3. a **decision layer** that compares the two and only calls a discount profitable or unprofitable when the whole confidence interval agrees.
+
+Live simulator and tier explorer: <https://ashutoshtembhekar.github.io/adidas-sales-pricing-analytics/>
+
+> **Data note.** The analysis uses a public Adidas US sales dataset (`Adidas US Sales.csv`), not Adidas's internal books. Figures describe this sample only. Source: public Adidas US sales dataset (add the URL you downloaded it from here).
 
 ---
 
-## 📸 Executive Dashboard Views
+## Dashboard views
 
-### 1. Executive Performance Overview
-Comprehensive multi-year financial trajectory, geographic sales distribution, product category breakdown, and top-performing revenue drivers.
+### 1. Executive performance overview
+Multi-year financial trajectory, geographic sales distribution, product category breakdown and top revenue drivers.
 
 ![Adidas Sales Dashboard Overview](adidas_sales_dashboard.png)
 
-### 2. Pricing Elasticity & Margin Optimization
-Granular analysis of transaction-level price elasticity, commercial price-tier performance, within-segment elasticity (`Sales Channel × Product Category`), and promotional discount break-even thresholds.
+### 2. Pricing elasticity & margin optimization
+Transaction-level price elasticity, price-tier performance, within-segment elasticity (`Sales Channel × Product Category`) and promotional break-even thresholds.
 
 ![Pricing Elasticity Analysis](pricing_elasticity_analysis_dashboard.png)
 
 ---
 
-## 💼 Key Strategic Insights
+## Key findings
 
-* **The $50–$70 Sweet Spot:** The **Premium tier ($50–$70)** serves as the core profit engine, generating **$49.37M (41.1% of total revenue)** at the portfolio's highest revenue-weighted operating margin of **29.5%**.
-* **Promotional Discount Guardrails:** Using break-even margin analysis ($\Delta Q_{\text{BE}} = \frac{-\Delta P}{\text{Margin} + \Delta P}$), a **10% blanket price cut** on the 29.5%-margin Premium tier requires a **+51.3% unit volume lift** just to keep operating profit unchanged—making broad discounting margin-destructive outside high-elasticity segments.
-* **High-End Margin Compression:** Pricing above **$70** leads to steep volume erosion (150,538 units) and margin contraction to **26.4%**, reflecting markdown pressure and consumer price resistance.
-* **Footwear Market Dominance:** Footwear drives over **66%** of total revenue in peak periods, led by **Men's Street Footwear** ($27.7M multi-year revenue at a 29.9% operating margin).
-* **Channel Sensitivity Variance:** Estimating elasticity within `Sales Channel × Product Category` segments controls for cross-product composition bias—confirming that **Outlet** shoppers exhibit elastic demand ($|\text{PED}| > 1.0$), rewarding targeted promotions, while **In-store** retail captures higher average unit prices ($48.82) and peak transaction profitability (35.8%).
-
----
-
-## 📐 Mathematical Formulation & Financial Metrics
-
-### 1. Financial Performance & Revenue-Weighted Operating Margin
-For a cleaned transaction set $T$ ($P_i > 0, Q_i > 0$), where each transaction $i \in T$ has price per unit $P_i$, units sold $Q_i$, total revenue $R_i = P_i \cdot Q_i$, and operating profit $\Pi_i$:
-
-$$\text{Total Revenue } (R) = \sum_{i \in T} P_i \cdot Q_i$$
-
-$$\text{Total Operating Profit } (\Pi) = \sum_{i \in T} \Pi_i$$
-
-$$\text{Operating Margin } (OM) = \left( \frac{\sum_{i \in T} \Pi_i}{\sum_{i \in T} P_i \cdot Q_i} \right) \times 100$$
-
-### 2. Year-over-Year (YoY) Growth Kinetics
-Let $M_{\text{CY}}$ denote any aggregated metric in Current Year (2021) and $M_{\text{PY}}$ in Prior Year (2020):
-
-$$\Delta M_{\text{YoY}} (\%) = \left( \frac{M_{\text{CY}} - M_{\text{PY}}}{M_{\text{PY}}} \right) \times 100, \qquad \Delta OM_{\text{YoY}} (\text{pts}) = OM_{\text{CY}} - OM_{\text{PY}}$$
-
-### 3. Log-Log Econometric Price Elasticity of Demand (PED)
-Demand responsiveness within sales channels and product categories is estimated via Ordinary Least Squares (OLS) regression over the log-transformed demand curve:
-
-$$\ln(Q_i) = \alpha + \beta \ln(P_i) + \varepsilon_i$$
-
-$$\text{PED} = \beta = \frac{N \sum (\ln P_i \cdot \ln Q_i) - (\sum \ln P_i)(\sum \ln Q_i)}{N \sum (\ln P_i)^2 - (\sum \ln P_i)^2}$$
-
-* $|\text{PED}| > 1.0 \implies$ **Elastic Demand** (e.g., Outlet Apparel & Outlet Footwear: price reductions yield proportionately higher unit volume).
-* $|\text{PED}| \le 1.0 \implies$ **Inelastic Demand** (e.g., Online & In-store full-price tiers: price cuts erode unit margin faster than volume grows).
-
-### 4. Promotional Break-Even Volume Lift
-For a proposed relative price change $\Delta P$ (e.g., $-0.10$ for a 10% discount) on a tier with baseline operating margin $M_0$:
-
-$$\Delta Q_{\text{BE}} = \frac{-\Delta P}{M_0 + \Delta P}$$
-
-### 5. Commercial Price Tier Segmentation
-
-| Tier | Price Range | Units Sold | Total Revenue | Operating Margin | Strategic Mandate |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **Budget** | < $35 | 541,601 | $15.45M | 25.4% | Volume acquisition & market penetration |
-| **Core** | $35 – $50 | 959,088 | $42.80M | 26.7% | High-turnover mass market assortment |
-| **Premium** | $50 – $70 | 824,384 | $49.37M | 29.5% | Primary margin & revenue driver |
-| **High-End** | $70+ | 150,538 | $12.37M | 26.4% | Specialized & premium capsule drops |
+* **The \$50–\$70 tier carries the most profit.** The Premium tier generated **\$49.37M (41.1% of revenue)** at the highest revenue-weighted operating margin of the four tiers, **29.5%**. Tier margins also reflect product mix, so this is a description of where profit sits, not proof that \$50–\$70 is the best price point.
+* **Blanket discounts are expensive.** On a 29.5%-margin tier, a **10% price cut needs a +51.3% unit-volume lift** just to keep operating profit unchanged. Operating margin also absorbs fixed costs, so this is a conservative (high) hurdle; see [Limitations](#limitations).
+* **Above \$70 the tier is small and less profitable.** The High-End tier sold 150,538 units at a 26.4% margin. It also holds fewer transactions and products than the other tiers, so its lower volume is not evidence of price resistance on its own.
+* **Footwear leads revenue.** Men's Street Footwear is the largest product line at **\$27.7M** and a **29.9%** operating margin.
+* **In-store retail has the highest average unit price** (\$48.82).
+* **Elasticity is reported with uncertainty.** A segment is labelled *Elastic* only if its entire 95% CI lies below −1, and *Inelastic* only if it lies entirely above −1. Everything else is *Inconclusive*. Per-segment estimates, intervals and discount verdicts are in [`docs/RESULTS.md`](docs/RESULTS.md), generated by `scripts/generate_report.py`.
 
 ---
 
-## 🏗️ System Architecture & Repository Map
+## Method
+
+### 1. Revenue-weighted operating margin
+For a cleaned transaction set $T$ with $P_i > 0$ and $Q_i > 0$, price per unit $P_i$, units $Q_i$, revenue $R_i = P_i Q_i$ and operating profit $\Pi_i$:
+
+$$OM = \frac{\sum_{i \in T} \Pi_i}{\sum_{i \in T} P_i Q_i}$$
+
+Margins are revenue-weighted, never an average of per-transaction margins.
+
+### 2. Year-over-year change
+With $M_{CY}$ the metric in 2021 and $M_{PY}$ in 2020:
+
+$$\Delta M_{\text{YoY}} (\%) = \frac{M_{CY} - M_{PY}}{M_{PY}} \times 100, \qquad \Delta OM_{\text{YoY}} (\text{pts}) = OM_{CY} - OM_{PY}$$
+
+### 3. Price elasticity of demand (log-log OLS)
+Within each `Sales Channel × Product Category` segment:
+
+$$\ln Q_i = \alpha + \beta \ln P_i + \varepsilon_i, \qquad \text{PED} = \beta$$
+
+Standard errors are heteroskedasticity-robust (HC1) and the 95% interval is $\hat\beta \pm 1.96\,\widehat{SE}$. The pooled estimate is shown next to the segment estimates on purpose: the gap between them shows how much a naive regression is driven by product and channel mix.
+
+The estimates are **associational**. Prices in this data were not set experimentally, so $\beta$ describes how units co-vary with price inside a segment, not what would happen if a price were changed.
+
+### 4. Promotion break-even
+With unit cost held constant, a price change $\Delta P$ on a tier with margin $M$ leaves unit profit at $p(M + \Delta P)$. Setting $(M + \Delta P)(1 + \Delta Q) = M$ gives:
+
+$$\Delta Q_{\text{BE}} = \frac{-\Delta P}{M + \Delta P}$$
+
+If $M + \Delta P \le 0$ the cut erases the unit margin and no volume lift can compensate.
+
+### 5. Discount verdict
+Expected lift uses a constant-elasticity curve, $Q_1 / Q_0 = (1 + \Delta P)^{\beta}$, evaluated at the point estimate and at both ends of the confidence interval. A discount is **Profitable** only if even the least elastic end of the interval clears $\Delta Q_{\text{BE}}$, and **Unprofitable** only if even the most elastic end falls short. Otherwise the verdict is **Inconclusive**.
+
+### 6. Price tiers
+
+| Tier | Price range | Units sold | Revenue | Operating margin |
+| :--- | :--- | ---: | ---: | ---: |
+| **Budget** | under \$35 | 541,601 | \$15.45M | 25.4% |
+| **Core** | \$35 to under \$50 | 959,088 | \$42.80M | 26.7% |
+| **Premium** | \$50 to under \$70 | 824,384 | \$49.37M | 29.5% |
+| **High-End** | \$70 and above | 150,538 | \$12.37M | 26.4% |
+
+`docs/RESULTS.md` adds transactions, distinct products and units per transaction for each tier, which are needed to read the table above fairly.
+
+---
+
+## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Data["Data & Assets"]
-        CSV["Adidas US Sales.csv\n(9,637 Clean Transactions)"]
-        IMG["adidas_logo.png & Dashboard PNGs"]
+    subgraph DATA["Data"]
+        CSV["Adidas US Sales.csv<br/>public dataset"]
     end
 
-    subgraph Core["Pricing & Econometrics Engine (src/)"]
-        ENG["src/pricing_engine.py\n• Weighted Operating Margin\n• Log-Log OLS Elasticity (PED)\n• Break-Even Discount Lift"]
+    subgraph ENGINE["Engine: src/pricing_engine.py"]
+        CLEAN["clean_transactions()<br/>validate, filter, log every drop"]
+        METRICS["Margins, YoY,<br/>price tiers"]
+        ELAST["fit_log_log()<br/>HC1 robust 95% CI"]
+        BE["break_even_lift()<br/>discount_verdict()"]
     end
 
-    subgraph QA["Verification & Runtime"]
-        TEST["tests/test_pricing_engine.py\n(Offline pytest Suite)"]
-        DOCK["Dockerfile & docker-compose.yml\n(Multi-Stage Non-Root Container)"]
+    subgraph OUT["Outputs"]
+        APP["app.py<br/>Streamlit + Plotly dashboard"]
+        REPORT["scripts/generate_report.py<br/>docs/RESULTS.md"]
+        PAGES["docs/index.html<br/>GitHub Pages simulator"]
     end
 
-    subgraph Delivery["Interactive Presentation Layer"]
-        APP["app.py\n(Streamlit + Plotly Dark UI)"]
-        PAGES["docs/index.html\n(GitHub Pages Live Simulator)"]
+    subgraph QA["Verification"]
+        TESTS["tests/test_pricing_engine.py<br/>offline pytest suite"]
+        DOCKER["Dockerfile<br/>docker-compose.yml"]
     end
 
-    CSV --> ENG
-    ENG --> TEST
-    ENG --> APP
-    IMG --> APP
-    APP --> DOCK
-    TEST --> DOCK
-    ENG -.-> PAGES
+    CSV --> CLEAN
+    CLEAN --> METRICS
+    CLEAN --> ELAST
+    METRICS --> BE
+    ELAST --> BE
+    METRICS --> APP
+    BE --> APP
+    BE --> REPORT
+    ELAST --> REPORT
+    ENGINE --> TESTS
+    APP --> DOCKER
+    TESTS --> DOCKER
+    BE -.-> PAGES
+```
+
+### How an elasticity estimate becomes a label
+
+```mermaid
+flowchart TD
+    START(["Segment transactions"]) --> N{"At least 30<br/>valid rows?"}
+    N -->|no| INS["Insufficient data"]
+    N -->|yes| V{"Does price vary?"}
+    V -->|no| NOV["No price variation"]
+    V -->|yes| FIT["Fit ln Q on ln P<br/>robust SE and 95% CI"]
+    FIT --> E{"CI high below -1?"}
+    E -->|yes| EL["Elastic"]
+    E -->|no| POS{"Slope above 0?"}
+    POS -->|yes| CONF["Confounded<br/>not a demand curve"]
+    POS -->|no| I{"CI low above -1?"}
+    I -->|yes| IN["Inelastic"]
+    I -->|no| INC["Inconclusive<br/>CI straddles -1"]
+```
+
+### How a discount gets judged
+
+```mermaid
+flowchart TD
+    D(["Proposed price cut"]) --> R["Required lift<br/>-dP / (M + dP)"]
+    D --> X["Expected lift at CI low,<br/>point estimate, CI high<br/>(1 + dP)^beta - 1"]
+    R --> Q{"Cut larger than<br/>unit margin?"}
+    Q -->|yes| NO0["Unprofitable<br/>unit margin erased"]
+    Q -->|no| C1{"Least elastic end of CI<br/>still beats required lift?"}
+    C1 -->|yes| OK["Profitable"]
+    C1 -->|no| C2{"Most elastic end of CI<br/>still falls short?"}
+    C2 -->|yes| NO["Unprofitable"]
+    C2 -->|no| MAYBE["Inconclusive"]
+    X --> C1
+    X --> C2
+```
+
+### Repository structure
+
+```mermaid
+flowchart TD
+    ROOT["adidas-sales-pricing-analytics/"]
+    ROOT --> APPPY["app.py<br/>Streamlit dashboard"]
+    ROOT --> CSVF["Adidas US Sales.csv"]
+    ROOT --> SRC["src/"]
+    ROOT --> SCRIPTS["scripts/"]
+    ROOT --> TESTS["tests/"]
+    ROOT --> DOCS["docs/"]
+    ROOT --> OPS["Dockerfile, docker-compose.yml,<br/>requirements.txt, pytest.ini"]
+    SRC --> ENG["pricing_engine.py<br/>cleaning, margins, elasticity,<br/>break-even, verdicts"]
+    SCRIPTS --> GEN["generate_report.py<br/>writes docs/RESULTS.md"]
+    TESTS --> TST["test_pricing_engine.py<br/>23 offline tests"]
+    DOCS --> IDX["index.html<br/>live simulator"]
+    DOCS --> RES["RESULTS.md<br/>generated figures"]
 ```
 
 ---
 
-## 🛠️ Technology Stack
+## Limitations
 
-* **Analytics & Econometrics Engine:** Python 3.12, Pandas, NumPy (`src/pricing_engine.py`)
-* **Interactive Dashboard:** Streamlit (`st.tabs`, `st.sidebar`, `st.columns`, `st.cache_data`) & Plotly (`go.Scatter`, `go.Pie`, `go.Bar`, `px.choropleth`, `px.scatter`)
-* **Static Web Companion:** HTML5, CSS3, Plotly.js (`docs/index.html` for GitHub Pages)
-* **Testing & Containerization:** `pytest`, Multi-Stage `Dockerfile`, `docker-compose.yml`
+* **Elasticity is not causal.** Prices here vary by product, retailer and region, not by experiment. Controlling for channel and category helps, but unobserved factors (brand strength, seasonality, promotions already running) can still bias $\beta$. Treat estimates as evidence about association and use the confidence intervals to see how much they can be trusted.
+* **Low R² means weak fits.** Check the `R2` column in `docs/RESULTS.md`. A segment with a wide interval and low R² should not drive a pricing decision.
+* **Operating margin is a conservative proxy.** It includes fixed costs, so it overstates the lift a discount must deliver. Run `python scripts/generate_report.py --fixed-cost-share 0.10` to see how the verdicts change if 10% of revenue is fixed cost.
+* **Constant elasticity is an extrapolation.** Expected lifts assume the same elasticity holds for a 10% cut as across the observed price range.
+* **Tier comparisons mix price with assortment.** Tiers hold different products and numbers of transactions, so unit counts and margins differ for reasons beyond price.
+* **Public dataset.** Results describe this sample, not Adidas's actual business. The figures are for demonstrating method.
 
 ---
 
-## 🚀 Setup & Execution
+## Technology stack
 
-### Local Python Environment
-1. **Clone the Repository:**
-   ```bash
-   git clone [https://github.com/AshutoshTembhekar/adidas-sales-pricing-analytics.git](https://github.com/AshutoshTembhekar/adidas-sales-pricing-analytics.git)
-   cd adidas-sales-pricing-analytics
-   ```
-2. **Install Dependencies:**
-   ```powershell
-   py -m pip install -r requirements.txt
-   ```
-3. **Run Offline Unit Tests:**
-   ```powershell
-   $env:PYTHONPATH="."; py -m pytest -v
-   ```
-4. **Launch Dashboard:**
-   ```powershell
-   py -m streamlit run app.py
-   ```
-   Navigate to `http://localhost:8501` in your browser.
+* **Engine:** Python 3.12, pandas, NumPy
+* **Dashboard:** Streamlit and Plotly
+* **Static companion:** HTML, CSS, Plotly.js (`docs/index.html`, GitHub Pages)
+* **Testing and runtime:** pytest, multi-stage Dockerfile, docker-compose
 
-### Docker Execution
+---
+
+## Setup
+
+### Local environment
+
 ```bash
-# Build and launch the containerized dashboard
+git clone https://github.com/AshutoshTembhekar/adidas-sales-pricing-analytics.git
+cd adidas-sales-pricing-analytics
+
+python -m pip install -r requirements.txt
+python -m pytest -v
+python -m streamlit run app.py
+```
+
+Then open <http://localhost:8501>. On Windows, `py` works in place of `python`.
+
+### Regenerate the results
+
+```bash
+python scripts/generate_report.py
+python scripts/generate_report.py --discount 0.15 --fixed-cost-share 0.10
+```
+
+This rewrites `docs/RESULTS.md`: the data-cleaning log, year-over-year table, tier table with context columns, elasticity with confidence intervals, and discount verdicts per segment.
+
+### Docker
+
+```bash
+# Build and launch the dashboard
 docker compose up --build
 
-# Run the isolated pytest verification stage
+# Run the pytest verification stage
 docker compose --profile test run --rm tests
 ```
 
 ---
 
-## 📄 License
+## License
 
-Distributed under the **MIT License**. See [LICENSE](LICENSE) for details.
+Distributed under the **MIT License**. See [LICENSE](LICENSE).
 
-## 👤 Author
+## Author
 
-**Ashutosh Tembhekar** — Data Analytics & Engineering  
+**Ashutosh Tembhekar**, data analytics and engineering
 [LinkedIn](https://www.linkedin.com/in/ashutoshtembhekar/) • [GitHub](https://github.com/AshutoshTembhekar)
