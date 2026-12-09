@@ -28,24 +28,50 @@
     header {
       display: flex;
       justify-content: space-between;
-      align-items: flex-end;
+      align-items: center;
       border-bottom: 1px solid var(--border);
-      padding-bottom: 16px;
+      padding-bottom: 18px;
       margin-bottom: 22px;
       flex-wrap: wrap;
-      gap: 12px;
+      gap: 16px;
     }
-    h1 { font-size: 1.75rem; color: #FFFFFF; letter-spacing: -0.02em; }
-    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .brand-header {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+    .brand-logo {
+      flex-shrink: 0;
+      background: #14161D;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .brand-kicker {
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.2em;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 3px;
+    }
+    h1 { font-size: 1.65rem; color: #FFFFFF; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); font-size: 0.88rem; margin-top: 4px; }
     .repo-link {
       color: var(--accent);
       text-decoration: none;
       font-weight: 600;
       font-size: 0.88rem;
       border: 1px solid var(--border);
-      padding: 8px 14px;
+      padding: 9px 15px;
       border-radius: 8px;
       background: var(--card);
+    }
+    .repo-link:hover {
+      border-color: var(--accent);
     }
     .grid-4 {
       display: grid;
@@ -116,9 +142,17 @@
 </head>
 <body>
   <header>
-    <div>
-      <h1>Adidas Executive Commercial Intelligence &amp; Pricing Simulator</h1>
-      <div class="subtitle">Multi-Channel Retail Analytics ($120.0M Revenue • $33.2M Operating Profit • 9,637 Transactions)</div>
+    <div class="brand-header">
+      <div class="brand-logo" aria-label="Adidas Logo">
+        <svg fill="#FFFFFF" width="54" height="36" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+          <path d="m24 19.535-8.697-15.07-4.659 2.687 7.145 12.383Zm-8.287 0L9.969 9.59 5.31 12.277l4.192 7.258ZM4.658 14.723l2.776 4.812H1.223L0 17.41Z"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-kicker">ADIDAS • IMPOSSIBLE IS NOTHING</div>
+        <h1>Executive Commercial Intelligence &amp; Pricing Simulator</h1>
+        <div class="subtitle">Multi-Channel Retail Analytics ($120.0M Revenue • $33.2M Operating Profit • 9,637 Transactions)</div>
+      </div>
     </div>
     <a class="repo-link" href="https://github.com/AshutoshTembhekar/adidas-sales-pricing-analytics" target="_blank">View GitHub Repo →</a>
   </header>
