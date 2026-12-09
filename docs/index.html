@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Adidas Commercial Intelligence & Pricing Elasticity Simulator</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {
+      --bg: #0A0A0C;
+      --card: #14161D;
+      --border: #232733;
+      --text: #E2E8F0;
+      --muted: #94A3B8;
+      --accent: #38BDF8;
+      --green: #10B981;
+      --red: #EF4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      padding: 24px;
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+      margin-bottom: 22px;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    h1 { font-size: 1.75rem; color: #FFFFFF; letter-spacing: -0.02em; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; margin-top: 4px; }
+    .repo-link {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.88rem;
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: var(--card);
+    }
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px 20px;
+    }
+    .kpi-label {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+    .kpi-val {
+      font-size: 1.85rem;
+      font-weight: 800;
+      color: #FFFFFF;
+      margin: 6px 0 4px;
+    }
+    .kpi-sub { font-size: 0.82rem; color: var(--green); font-weight: 600; }
+    .callout {
+      border-left: 4px solid var(--accent);
+      margin-bottom: 20px;
+      line-height: 1.5;
+      font-size: 0.9rem;
+    }
+    .controls { display: flex; flex-direction: column; gap: 14px; }
+    select, input[type="range"] {
+      width: 100%;
+      background: #0D0E12;
+      color: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 0.92rem;
+    }
+    .sim-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .sim-box {
+      background: #0D0E12;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+    }
+    .pos { color: var(--green); }
+    .neg { color: var(--red); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.86rem; margin-top: 10px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-size: 0.76rem; text-transform: uppercase; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Adidas Executive Commercial Intelligence &amp; Pricing Simulator</h1>
+      <div class="subtitle">Multi-Channel Retail Analytics ($120.0M Revenue • $33.2M Operating Profit • 9,637 Transactions)</div>
+    </div>
+    <a class="repo-link" href="https://github.com/AshutoshTembhekar/adidas-sales-pricing-analytics" target="_blank">View GitHub Repo →</a>
+  </header>
+
+  <div class="grid-4">
+    <div class="card"><div class="kpi-label">Total Revenue</div><div class="kpi-val">$120.0M</div><div class="kpi-sub">9,637 Clean Transactions</div></div>
+    <div class="card"><div class="kpi-label">Operating Profit</div><div class="kpi-val">$33.2M</div><div class="kpi-sub">27.7% Weighted Margin</div></div>
+    <div class="card"><div class="kpi-label">Units Sold</div><div class="kpi-val">2.48M</div><div class="kpi-sub">Footwear: 66%+ Peak Share</div></div>
+    <div class="card"><div class="kpi-label">Sweet-Spot Tier ($50–$70)</div><div class="kpi-val">$49.37M</div><div class="kpi-sub">29.5% Peak Operating Margin</div></div>
+  </div>
+
+  <div class="card callout">
+    <strong>Commercial Pricing Takeaway:</strong> The <strong>Premium tier ($50–$70)</strong> drives 41.1% of revenue at a <strong>29.5% weighted operating margin</strong>. Applying a 10% blanket discount on this tier requires a <strong>+51.3% unit volume lift</strong> just to break even on operating profit—making broad discounting margin-destructive outside elastic Outlet segments.
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h3 style="margin-bottom: 12px;">Promotional Discount Break-Even Simulator</h3>
+      <div class="controls">
+        <div>
+          <label for="tierSelect" style="font-size:0.82rem;color:#94A3B8;">Target Price Tier</label>
+          <select id="tierSelect">
+            <option value="budget">Budget (&lt;$35) — $15.45M Rev | 25.4% Margin</option>
+            <option value="core">Core ($35–$50) — $42.80M Rev | 26.7% Margin</option>
+            <option value="premium" selected>Premium ($50–$70) — $49.37M Rev | 29.5% Margin</option>
+            <option value="highend">High-End ($70+) — $12.37M Rev | 26.4% Margin</option>
+          </select>
+        </div>
+        <div>
+          <label for="priceSlider" style="font-size:0.82rem;color:#94A3B8;">Proposed Price Change: <strong id="priceLabel" style="color:#FFF;">-10%</strong></label>
+          <input type="range" id="priceSlider" min="-25" max="15" value="-10" step="1" />
+        </div>
+        <div>
+          <label for="pedSlider" style="font-size:0.82rem;color:#94A3B8;">Assumed Price Elasticity (β): <strong id="pedLabel" style="color:#FFF;">-1.15</strong></label>
+          <input type="range" id="pedSlider" min="-2.5" max="-0.3" value="-1.15" step="0.05" />
+        </div>
+      </div>
+      <div class="sim-metrics">
+        <div class="sim-box">
+          <div class="kpi-label">Break-Even Volume Lift</div>
+          <div class="kpi-val" id="beLift" style="font-size:1.45rem;">+51.3%</div>
+        </div>
+        <div class="sim-box">
+          <div class="kpi-label">Expected Volume Lift</div>
+          <div class="kpi-val" id="expLift" style="font-size:1.45rem;">+12.9%</div>
+        </div>
+        <div class="sim-box">
+          <div class="kpi-label">Net Profit Impact</div>
+          <div class="kpi-val neg" id="profDelta" style="font-size:1.45rem;">-$3.69M</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="tierChart" style="height: 310px;"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-bottom: 6px;">Commercial Price Tier Segmentation</h3>
+    <table>
+      <thead>
+        <tr><th>Tier</th><th>Price Range</th><th>Units Sold</th><th>Total Revenue</th><th>Weighted Margin</th><th>Strategic Mandate</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Budget</td><td>&lt; $35</td><td>541,601</td><td>$15.45M</td><td>25.4%</td><td>Volume acquisition &amp; Outlet clearance</td></tr>
+        <tr><td>Core</td><td>$35 – $50</td><td>959,088</td><td>$42.80M</td><td>26.7%</td><td>High-turnover mass market assortment</td></tr>
+        <tr><td><strong>Premium</strong></td><td><strong>$50 – $70</strong></td><td><strong>824,384</strong></td><td><strong>$49.37M</strong></td><td><strong>29.5%</strong></td><td><strong>Primary margin &amp; revenue engine</strong></td></tr>
+        <tr><td>High-End</td><td>$70+</td><td>150,538</td><td>$12.37M</td><td>26.4%</td><td>Specialized &amp; limited capsule drops</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <script>
+    const TIERS = {
+      budget:  { rev: 15.45, margin: 0.254 },
+      core:    { rev: 42.80, margin: 0.267 },
+      premium: { rev: 49.37, margin: 0.295 },
+      highend: { rev: 12.37, margin: 0.264 }
+    };
+
+    function updateSim() {
+      const t = TIERS[document.getElementById("tierSelect").value];
+      const dp = parseFloat(document.getElementById("priceSlider").value) / 100.0;
+      const ped = parseFloat(document.getElementById("pedSlider").value);
+
+      document.getElementById("priceLabel").textContent = `${dp >= 0 ? "+" : ""}${(dp * 100).toFixed(0)}%`;
+      document.getElementById("pedLabel").textContent = ped.toFixed(2);
+
+      const denom = t.margin + dp;
+      const beLift = denom <= 0 ? Infinity : (-dp / denom) * 100;
+      const expLift = (Math.pow(1 + dp, ped) - 1) * 100;
+
+      const baseProfit = t.rev * t.margin;
+      const newRev = t.rev * (1 + dp) * (1 + expLift / 100);
+      const newMarginRate = (t.margin + dp) / (1 + dp);
+      const delta = (newRev * newMarginRate) - baseProfit;
+
+      document.getElementById("beLift").textContent = Number.isFinite(beLift) ? `${beLift >= 0 ? "+" : ""}${beLift.toFixed(1)}%` : "Unreachable";
+      document.getElementById("expLift").textContent = `${expLift >= 0 ? "+" : ""}${expLift.toFixed(1)}%`;
+
+      const deltaEl = document.getElementById("profDelta");
+      deltaEl.textContent = `${delta >= 0 ? "+" : "-"}$${Math.abs(delta).toFixed(2)}M`;
+      deltaEl.className = `kpi-val ${delta >= 0 ? "pos" : "neg"}`;
+    }
+
+    ["tierSelect", "priceSlider", "pedSlider"].forEach(id =>
+      document.getElementById(id).addEventListener("input", updateSim)
+    );
+    updateSim();
+
+    Plotly.newPlot("tierChart", [
+      {
+        x: ["Budget (<$35)", "Core ($35-$50)", "Premium ($50-$70)", "High-End ($70+)"],
+        y: [15.45, 42.80, 49.37, 12.37],
+        name: "Revenue ($M)",
+        type: "bar",
+        marker: { color: ["#64748B", "#38BDF8", "#10B981", "#A855F7"] }
+      },
+      {
+        x: ["Budget (<$35)", "Core ($35-$50)", "Premium ($50-$70)", "High-End ($70+)"],
+        y: [25.4, 26.7, 29.5, 26.4],
+        name: "Operating Margin (%)",
+        yaxis: "y2",
+        type: "scatter",
+        mode: "lines+markers",
+        line: { color: "#FFFFFF", width: 2.5 },
+        marker: { size: 8, color: "#FFFFFF" }
+      }
+    ], {
+      title: { text: "<b>Revenue ($M) vs. Weighted Operating Margin (%) by Tier</b>", font: { color: "#FFFFFF", size: 13 } },
+      paper_bgcolor: "#14161D",
+      plot_bgcolor: "#14161D",
+      margin: { l: 45, r: 45, t: 45, b: 35 },
+      xaxis: { tickfont: { color: "#94A3B8", size: 11 } },
+      yaxis: { title: "Revenue ($M)", tickprefix: "$", ticksuffix: "M", gridcolor: "#232733", tickfont: { color: "#94A3B8" }, titlefont: { color: "#94A3B8" } },
+      yaxis2: { title: "Margin (%)", ticksuffix: "%", overlaying: "y", side: "right", range: [20, 33], tickfont: { color: "#FFFFFF" }, titlefont: { color: "#FFFFFF" } },
+      legend: { orientation: "h", y: -0.2, font: { color: "#94A3B8" } }
+    }, { responsive: true });
+  </script>
+</body>
+</html>
